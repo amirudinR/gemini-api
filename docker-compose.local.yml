@@ -1,0 +1,9 @@
+services:
+  gemini-api:
+    build: .
+    container_name: gemini-api
+    ports:
+      - "8081:8081"
+    volumes:
+      - ./config.json:/app/config.json
+    restart: unless-stopped
