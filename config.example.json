@@ -14,5 +14,65 @@
   "cookie_file": null,
   "proxy": null,
   "log_requests": true,
-  "temporary_chats": false
+  "temporary_chats": false,
+  "backends": {
+    "gemini": {
+      "type": "web"
+    },
+    "openai": {
+      "type": "api",
+      "api_key": "",
+      "base_url": "https://api.openai.com/v1"
+    },
+    "anthropic": {
+      "type": "api",
+      "api_key": "",
+      "base_url": "https://api.anthropic.com/v1"
+    },
+    "deepseek": {
+      "type": "api",
+      "api_key": "",
+      "base_url": "https://api.deepseek.com/v1"
+    },
+    "glm": {
+      "type": "api",
+      "api_key": "",
+      "base_url": "https://open.bigmodel.cn/api/paas/v4"
+    },
+    "kimi": {
+      "type": "api",
+      "api_key": "",
+      "base_url": "https://api.moonshot.cn/v1"
+    },
+    "qwen": {
+      "type": "api",
+      "api_key": "",
+      "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1"
+    },
+    "grok": {
+      "type": "api",
+      "api_key": "",
+      "base_url": "https://api.x.ai/v1"
+    },
+    "groq": {
+      "type": "api",
+      "api_key": "",
+      "base_url": "https://api.groq.com/openai/v1"
+    },
+    "meta": {
+      "type": "api",
+      "api_key": "",
+      "base_url": "https://api.together.xyz/v1"
+    },
+    "mistral": {
+      "type": "api",
+      "api_key": "",
+      "base_url": "https://api.mistral.ai/v1"
+    },
+    "openrouter": {
+      "type": "api",
+      "api_key": "",
+      "base_url": "https://openrouter.ai/api/v1"
+    }
+  }
 }

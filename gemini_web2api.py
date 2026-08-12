@@ -33,7 +33,10 @@ import os
 import hashlib
 import argparse
 import base64
+import secrets
 import collections
+
+import web_backends
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from socketserver import ThreadingMixIn
 
@@ -63,6 +66,8 @@ DEFAULT_CONFIG = {
     "proxy": None,
     "api_keys": [],
     "temporary_chats": False,
+    "backends": {},
+    "model_backends": {},
 }
 
 CONFIG = dict(DEFAULT_CONFIG)
@@ -116,9 +121,331 @@ MODELS = {
         "think": 4,
         "desc": "Lightweight fast model",
     },
+    "gemini-3.5-flash-lite": {
+        "mode": 6,
+        "think": 4,
+        "desc": "Fast lightweight Gemini model",
+    },
+    "gemini-3.1-flash-lite": {
+        "mode": 6,
+        "think": 4,
+        "desc": "Fast lightweight Gemini model",
+    },
+    "gemini-3-flash-preview": {
+        "mode": 1,
+        "think": 4,
+        "desc": "Preview Gemini flash model",
+    },
+    "gemini-omni-flash-preview": {
+        "mode": 1,
+        "think": 4,
+        "desc": "Omni multimodal Gemini model",
+    },
+    "gemini-2.5-flash": {
+        "mode": 1,
+        "think": 4,
+        "desc": "Older Gemini flash model",
+    },
+    "gemini-2.5-pro": {
+        "mode": 3,
+        "think": 4,
+        "desc": "Older Gemini pro model",
+    },
+    "deepseek-chat": {
+        "backend": "deepseek_web",
+        "mode": 1,
+        "think": 4,
+        "desc": "via DeepSeek API",
+    },
+    "deepseek-v3": {
+        "backend": "deepseek_web",
+        "mode": 1,
+        "think": 4,
+        "desc": "via DeepSeek API",
+    },
+    "deepseek-reasoner": {
+        "backend": "deepseek_web",
+        "mode": 2,
+        "think": 0,
+        "desc": "via DeepSeek API",
+    },
+    "deepseek-r1": {
+        "backend": "deepseek_web",
+        "mode": 2,
+        "think": 0,
+        "desc": "via DeepSeek API",
+    },
+    "deepseek-v4-pro": {
+        "backend": "deepseek_web",
+        "mode": 2,
+        "think": 0,
+        "desc": "via DeepSeek API",
+    },
+    "deepseek-v4-flash": {
+        "backend": "deepseek_web",
+        "mode": 1,
+        "think": 4,
+        "desc": "via DeepSeek API",
+    },
+    "glm-4.7": {
+        "backend": "glm",
+        "mode": 1,
+        "think": 4,
+        "desc": "via GLM API",
+    },
+    "glm-4.6": {
+        "backend": "glm",
+        "mode": 1,
+        "think": 4,
+        "desc": "via GLM API",
+    },
+    "glm-5.2": {
+        "backend": "glm",
+        "mode": 2,
+        "think": 0,
+        "desc": "via GLM API",
+    },
+    "glm-4-flash": {
+        "backend": "glm",
+        "mode": 6,
+        "think": 4,
+        "desc": "via GLM API",
+    },
+    "kimi-k2": {
+        "backend": "kimi",
+        "mode": 1,
+        "think": 4,
+        "desc": "via Kimi API",
+    },
+    "kimi-k3": {
+        "backend": "kimi",
+        "mode": 2,
+        "think": 0,
+        "desc": "via Kimi API",
+    },
+    "kimi-latest": {
+        "backend": "kimi",
+        "mode": 1,
+        "think": 4,
+        "desc": "via Kimi API",
+    },
+    "moonshot-v1-128k": {
+        "backend": "kimi",
+        "mode": 1,
+        "think": 4,
+        "desc": "via Kimi API",
+    },
+    "qwen-plus": {
+        "backend": "qwen",
+        "mode": 1,
+        "think": 4,
+        "desc": "via Qwen API",
+    },
+    "qwen-max": {
+        "backend": "qwen",
+        "mode": 1,
+        "think": 4,
+        "desc": "via Qwen API",
+    },
+    "qwen3.8-max": {
+        "backend": "qwen",
+        "mode": 2,
+        "think": 0,
+        "desc": "via Qwen API",
+    },
+    "qwen-turbo": {
+        "backend": "qwen",
+        "mode": 6,
+        "think": 4,
+        "desc": "via Qwen API",
+    },
+    "gpt-4o": {
+        "backend": "chatgpt_web",
+        "mode": 1,
+        "think": 4,
+        "desc": "via OpenAI API",
+    },
+    "gpt-4o-mini": {
+        "backend": "chatgpt_web",
+        "mode": 6,
+        "think": 4,
+        "desc": "via OpenAI API",
+    },
+    "gpt-5": {
+        "backend": "chatgpt_web",
+        "mode": 2,
+        "think": 0,
+        "desc": "via OpenAI API",
+    },
+    "gpt-5.6": {
+        "backend": "chatgpt_web",
+        "mode": 2,
+        "think": 0,
+        "desc": "via OpenAI API",
+    },
+    "gpt-5.6-mini": {
+        "backend": "chatgpt_web",
+        "mode": 6,
+        "think": 4,
+        "desc": "via OpenAI API",
+    },
+    "o1": {
+        "backend": "chatgpt_web",
+        "mode": 2,
+        "think": 0,
+        "desc": "via OpenAI API",
+    },
+    "o3-mini": {
+        "backend": "chatgpt_web",
+        "mode": 2,
+        "think": 4,
+        "desc": "via OpenAI API",
+    },
+    "gpt-4.1": {
+        "backend": "chatgpt_web",
+        "mode": 1,
+        "think": 4,
+        "desc": "via OpenAI API",
+    },
+    "claude-sonnet-5": {
+        "backend": "anthropic",
+        "mode": 2,
+        "think": 0,
+        "desc": "via Anthropic API",
+    },
+    "claude-opus-5": {
+        "backend": "anthropic",
+        "mode": 3,
+        "think": 4,
+        "desc": "via Anthropic API",
+    },
+    "claude-3-5-sonnet": {
+        "backend": "anthropic",
+        "mode": 2,
+        "think": 0,
+        "desc": "via Anthropic API",
+    },
+    "claude-haiku-4-5": {
+        "backend": "anthropic",
+        "mode": 6,
+        "think": 4,
+        "desc": "via Anthropic API",
+    },
+    "grok-4.20": {
+        "backend": "grok",
+        "mode": 2,
+        "think": 0,
+        "desc": "via xAI API",
+    },
+    "grok-3": {
+        "backend": "grok",
+        "mode": 2,
+        "think": 0,
+        "desc": "via xAI API",
+    },
+    "llama-3.3-70b": {
+        "backend": "groq",
+        "mode": 1,
+        "think": 4,
+        "desc": "via Groq API",
+    },
+    "llama-3.1-405b": {
+        "backend": "groq",
+        "mode": 1,
+        "think": 4,
+        "desc": "via Groq API",
+    },
+    "mistral-large": {
+        "backend": "mistral",
+        "mode": 1,
+        "think": 4,
+        "desc": "via Mistral API",
+    },
+    "llama-3-70b": {
+        "backend": "meta",
+        "mode": 1,
+        "think": 4,
+        "desc": "via Meta (Together) API",
+    },
+    "llama-3.1-8b": {
+        "backend": "meta",
+        "mode": 6,
+        "think": 4,
+        "desc": "via Meta (Together) API",
+    },
+    "llama-4-maverick": {
+        "backend": "meta",
+        "mode": 1,
+        "think": 4,
+        "desc": "via Meta (Together) API",
+    },
+    "grok-4.5": {
+        "backend": "grok",
+        "mode": 2,
+        "think": 0,
+        "desc": "via xAI API",
+    },
+    "grok-latest": {
+        "backend": "grok",
+        "mode": 2,
+        "think": 0,
+        "desc": "via xAI API",
+    },
+    "mistral-medium": {
+        "backend": "mistral",
+        "mode": 1,
+        "think": 4,
+        "desc": "via Mistral API",
+    },
+    "mistral-small": {
+        "backend": "mistral",
+        "mode": 6,
+        "think": 4,
+        "desc": "via Mistral API",
+    },
+    "deepseek-v3.2": {
+        "backend": "deepseek_web",
+        "mode": 1,
+        "think": 4,
+        "desc": "via DeepSeek API",
+    },
+    "qwen3.8-plus": {
+        "backend": "qwen",
+        "mode": 1,
+        "think": 4,
+        "desc": "via Qwen API",
+    },
+    "qwen3.8-flash": {
+        "backend": "qwen",
+        "mode": 6,
+        "think": 4,
+        "desc": "via Qwen API",
+    },
+    "glm-4.5": {
+        "backend": "glm",
+        "mode": 1,
+        "think": 4,
+        "desc": "via GLM API",
+    },
+    "kimi-k2.7": {
+        "backend": "kimi",
+        "mode": 1,
+        "think": 4,
+        "desc": "via Kimi API",
+    },
+    "claude-3-7-sonnet": {
+        "backend": "anthropic",
+        "mode": 2,
+        "think": 0,
+        "desc": "via Anthropic API",
+    },
+    "claude-haiku-4": {
+        "backend": "anthropic",
+        "mode": 6,
+        "think": 4,
+        "desc": "via Anthropic API",
+    },
 }
-
-# ─── Utilities ───────────────────────────────────────────────────────────────
 
 
 def log(msg: str):
@@ -573,123 +900,25 @@ def parse_tool_calls(text: str) -> tuple:
 
 # ─── Monitoring dashboard ────────────────────────────────────────────────────
 
-DASHBOARD_HTML = """<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Gemini Web2API Monitor</title>
-<style>
-:root{--bg:#0f172a;--card:#1e293b;--card2:#172033;--border:#334155;--text:#e2e8f0;--muted:#94a3b8;--ok:#34d399;--bad:#f87171;--accent:#818cf8}
-*{box-sizing:border-box;margin:0;padding:0}
-body{background:var(--bg);color:var(--text);font-family:Segoe UI,system-ui,-apple-system,Arial,sans-serif;padding:20px}
-h1{font-size:20px;margin-bottom:4px}
-.sub{color:var(--muted);font-size:13px;margin-bottom:20px}
-.grid{display:grid;gap:16px}
-.stats{grid-template-columns:repeat(auto-fit,minmax(160px,1fr))}
-.main{grid-template-columns:1fr 1fr}
-@media(max-width:900px){.main{grid-template-columns:1fr}}
-.card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:16px}
-.stat .label{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.5px}
-.stat .value{font-size:28px;font-weight:700;margin-top:6px}
-.stat .value.ok{color:var(--ok)}.stat .value.bad{color:var(--bad)}
-.dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--ok);margin-right:6px;vertical-align:middle}
-.card h2{font-size:15px;margin-bottom:12px}
-.mcard{background:var(--card2);border:1px solid var(--border);border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:8px}
-.mname{font-size:14px;font-weight:600;word-break:break-all}
-.mres{font-size:12px;color:var(--muted);min-height:18px;word-break:break-word}
-.mres.pass{color:var(--ok)}.mres.fail{color:var(--bad)}
-button{background:var(--accent);color:#0f172a;border:none;border-radius:6px;padding:6px 12px;font-weight:600;cursor:pointer;font-size:13px}
-button:hover{filter:brightness(1.1)}
-button:disabled{opacity:.5;cursor:wait}
-table{width:100%;border-collapse:collapse;font-size:12px}
-th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--border)}
-th{color:var(--muted);font-weight:600}
-.mono{font-family:Consolas,monospace}
-.cfg{font-size:13px;line-height:1.9;color:var(--muted)}
-.cfg b{color:var(--text)}
-.toolbar{display:flex;gap:8px;align-items:center;margin-bottom:12px;flex-wrap:wrap}
-.uptime{color:var(--muted);font-size:13px}
-</style>
-</head>
-<body>
-<h1>gemini-api <span class="dot" id="dot"></span></h1>
-<div class="sub" id="sub">connecting...</div>
+DASHBOARD_HTML = """<!DOCTYPE html><html><head><meta charset="utf-8"><title>gemini-api</title></head><body style="font-family:Segoe UI,sans-serif;padding:40px;background:#0b1220;color:#e8ecf6"><h2>Dashboard assets missing</h2><p>Run the server from the project root so the <code>web/</code> folder is available.</p></body></html>"""
 
-<div class="grid stats">
-  <div class="card stat"><div class="label">Requests</div><div class="value" id="st-req">0</div></div>
-  <div class="card stat"><div class="label">Errors</div><div class="value" id="st-err">0</div></div>
-  <div class="card stat"><div class="label">Models</div><div class="value" id="st-models">0</div></div>
-  <div class="card stat"><div class="label">Uptime</div><div class="value" id="st-up">0s</div></div>
-</div>
 
-<div class="grid main" style="margin-top:16px">
-  <div class="card">
-    <div class="toolbar">
-      <h2>Model Status</h2>
-      <button id="btn-all" style="margin-left:auto">Test All</button>
-    </div>
-    <div class="grid" id="models" style="grid-template-columns:repeat(auto-fill,minmax(220px,1fr))"></div>
-  </div>
-  <div>
-    <div class="card" style="margin-bottom:16px">
-      <h2>Recent Requests</h2>
-      <table><thead><tr><th>Time</th><th>Request</th><th>Status</th></tr></thead><tbody id="log"></tbody></table>
-    </div>
-    <div class="card">
-      <h2>Config</h2>
-      <div class="cfg" id="cfg"></div>
-    </div>
-  </div>
-</div>
+def _load_web_asset(name):
+    try:
+        with open(
+            os.path.join(os.path.dirname(os.path.abspath(__file__)), "web", name),
+            encoding="utf-8",
+        ) as f:
+            return f.read()
+    except OSError:
+        return None
 
-<script>
-const $=id=>document.getElementById(id);
-let models=[];
-function uptime(s){const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;return (h?h+'h ':'')+(m?m+'m ':'')+x+'s';}
-async function status(){
-  try{
-    const r=await fetch('/api/status');const d=await r.json();
-    $('dot').style.background='var(--ok)';
-    $('sub').textContent='Running v'+d.version+' | base: http://'+d.config.host+':'+d.config.port+'/v1 | key: '+d.config.api_keys+(d.config.api_keys?' set':' (none)');
-    $('st-req').textContent=d.requests;$('st-err').textContent=d.errors;
-    $('st-models').textContent=d.models.length;$('st-up').textContent=uptime(d.uptime_sec);
-    $('st-err').className='value'+(d.errors?' bad':'');
-    $('cfg').innerHTML='<b>Default model:</b> '+d.default_model+'<br><b>Host:</b> '+d.config.host+'<br><b>Port:</b> '+d.config.port+'<br><b>Log requests:</b> '+d.config.log_requests+'<br><b>API keys:</b> '+d.config.api_keys+'<br><b>Cookie:</b> '+(d.config.cookie?'yes':'none')+'<br><b>Proxy:</b> '+(d.config.proxy||'none')+'<br><b>Temporary chats:</b> '+d.config.temporary_chats;
-    const tb=$('log');tb.innerHTML='';
-    d.recent.slice().reverse().forEach(e=>{
-      const tr=document.createElement('tr');
-      tr.innerHTML='<td>'+e.time+'</td><td class="mono">'+e.req+'</td><td>'+(e.status>=400?'<span style="color:var(--bad)">'+e.status+'</span>':e.status)+'</td>';
-      tb.appendChild(tr);
-    });
-    if(!models.length&&d.models.length){models=d.models;renderModels();}
-  }catch(e){$('dot').style.background='var(--bad)';$('sub').textContent='Server unreachable';}
-}
-function renderModels(){
-  const wrap=$('models');wrap.innerHTML='';
-  models.forEach(m=>{
-    const c=document.createElement('div');c.className='mcard';c.id='mc-'+m;
-    c.innerHTML='<div class="mname">'+m+'</div><div class="mres">not tested</div><button data-model="'+m+'">Test</button>';
-    wrap.appendChild(c);
-  });
-}
-async function testOne(m){
-  const card=$('mc-'+m);const res=card.querySelector('.mres');const btn=card.querySelector('button');
-  res.className='mres';res.textContent='testing...';btn.disabled=true;
-  try{
-    const r=await fetch('/api/test',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:m})});
-    const d=await r.json();
-    if(d.ok){res.className='mres pass';res.textContent='OK in '+d.ms+'ms \u2014 "'+d.reply+'"';}
-    else{res.className='mres fail';res.textContent='FAIL ('+d.ms+'ms) \u2014 '+(d.error||'empty');}
-  }catch(e){res.className='mres fail';res.textContent='FAIL \u2014 '+e;}
-  btn.disabled=false;
-}
-$('models').addEventListener('click',e=>{const b=e.target.closest('button[data-model]');if(b)testOne(b.dataset.model);});
-$('btn-all').addEventListener('click',async()=>{const btn=$('btn-all');btn.disabled=true;for(const m of models){await testOne(m);}btn.disabled=false;});
-status();setInterval(status,5000);
-</script>
-</body>
-</html>"""
+
+_WEB = {n: _load_web_asset(n) for n in ("index.html", "style.css", "app.js")}
+DASHBOARD_CSS = _WEB["style.css"] or ""
+DASHBOARD_JS = _WEB["app.js"] or ""
+if _WEB["index.html"]:
+    DASHBOARD_HTML = _WEB["index.html"]
 
 # ─── HTTP Handler ────────────────────────────────────────────────────────────
 
@@ -728,7 +957,14 @@ class GeminiHandler(BaseHTTPRequestHandler):
             "requests": STATS["requests"],
             "errors": STATS["errors"],
             "recent": list(STATS["recent"]),
-            "models": list(MODELS.keys()),
+            "models": self._active_models(),
+            "model_info": {
+                n: c.get("desc", "")
+                for n, c in MODELS.items()
+                if n in self._active_models()
+            },
+            "backends": self._active_backends(),
+            "logins": web_backends.login_status(),
             "default_model": CONFIG.get("default_model"),
             "config": {
                 "host": CONFIG.get("host"),
@@ -750,6 +986,15 @@ class GeminiHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def send_static(self, content_type, content):
+        body = content.encode()
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def handle_api_test(self, body: bytes):
         req = json.loads(body) if body else {}
         model_name = req.get("model", CONFIG["default_model"])
@@ -760,7 +1005,14 @@ class GeminiHandler(BaseHTTPRequestHandler):
         prompt = "Reply with exactly the word: OK"
         t0 = time.time()
         try:
-            text, _ = self._call_gemini(prompt, model_id, think_mode, None)
+            text, _ = self._complete(
+                model_name,
+                MODELS[model_name],
+                prompt,
+                [{"role": "user", "content": prompt}],
+                None,
+                think_mode,
+            )
             ms = int((time.time() - t0) * 1000)
             ok = bool(text and text.strip())
             self.send_json(
@@ -783,6 +1035,56 @@ class GeminiHandler(BaseHTTPRequestHandler):
                     "error": str(e),
                 }
             )
+
+    def handle_keys(self):
+        self.send_json({"keys": CONFIG.get("api_keys") or []})
+
+    def persist_api_keys(self):
+        path = None
+        for p in [
+            "./config.json",
+            os.path.expanduser("~/.config/gemini-api/config.json"),
+        ]:
+            if os.path.exists(p):
+                path = p
+                break
+        if not path:
+            return
+        try:
+            with open(path) as f:
+                data = json.load(f)
+            data["api_keys"] = CONFIG.get("api_keys") or []
+            with open(path, "w") as f:
+                json.dump(data, f, indent=2)
+        except Exception as e:
+            log(f"failed to persist api_keys: {e}")
+
+    def handle_keygen(self):
+        key = "sk-gemini-" + secrets.token_hex(8)
+        keys = CONFIG.get("api_keys") or []
+        if key not in keys:
+            keys.append(key)
+        CONFIG["api_keys"] = keys
+        self.persist_api_keys()
+        self.send_json({"ok": True, "key": key})
+
+    def handle_keyrevoke(self, body: bytes):
+        try:
+            req = json.loads(body) if body else {}
+        except Exception:
+            req = {}
+        key = req.get("key")
+        if not key:
+            self.send_json({"ok": False, "error": "key required"}, 400)
+            return
+        keys = CONFIG.get("api_keys") or []
+        if key not in keys:
+            self.send_json({"ok": False, "error": "key not found"}, 404)
+            return
+        keys.remove(key)
+        CONFIG["api_keys"] = keys
+        self.persist_api_keys()
+        self.send_json({"ok": True, "key": key})
 
     def _authorized(self):
         keys = CONFIG.get("api_keys") or []
@@ -829,6 +1131,7 @@ class GeminiHandler(BaseHTTPRequestHandler):
                                 "description": c["desc"],
                             }
                             for n, c in MODELS.items()
+                            if not c.get("backend") or self._backend_cfg(c["backend"])
                         ],
                     }
                 )
@@ -836,14 +1139,20 @@ class GeminiHandler(BaseHTTPRequestHandler):
                 self._handle_google_models_list()
             elif self.path == "/dashboard":
                 self.send_dashboard()
+            elif self.path == "/static/style.css":
+                self.send_static("text/css", DASHBOARD_CSS)
+            elif self.path == "/static/app.js":
+                self.send_static("application/javascript", DASHBOARD_JS)
             elif self.path == "/api/status":
                 self.send_json(self._status_json())
+            elif self.path == "/api/keys":
+                self.handle_keys()
             elif self.path == "/":
                 self.send_json(
                     {
                         "status": "ok",
                         "version": __version__,
-                        "models": list(MODELS.keys()),
+                        "models": self._active_models(),
                         "dashboard": "/dashboard",
                     }
                 )
@@ -868,6 +1177,10 @@ class GeminiHandler(BaseHTTPRequestHandler):
                 self.handle_responses(body)
             elif self.path == "/api/test":
                 self.handle_api_test(body)
+            elif self.path == "/api/keygen":
+                self.handle_keygen()
+            elif self.path == "/api/keyrevoke":
+                self.handle_keyrevoke(body)
             elif ":generateContent" in self.path:
                 self._handle_google_generate(body, stream=False)
             elif ":streamGenerateContent" in self.path:
@@ -906,6 +1219,123 @@ class GeminiHandler(BaseHTTPRequestHandler):
             text, tool_calls = parse_tool_calls(text)
         return text or "", tool_calls
 
+    def _web_active(self, name):
+        if name == "deepseek_web":
+            return bool(web_backends.load_auth("deepseek").get("authorization"))
+        if name == "chatgpt_web":
+            return bool(web_backends.load_auth("chatgpt").get("access_token"))
+        return False
+
+    def _backend_cfg(self, name):
+        if name in ("deepseek_web", "chatgpt_web"):
+            if self._web_active(name):
+                return {"type": "web", "base_url": ""}
+            return None
+        b = (CONFIG.get("backends") or {}).get(name)
+        if b and (b.get("api_key") or b.get("no_key")):
+            return b
+        return None
+
+    def _active_models(self):
+        return [
+            n
+            for n, c in MODELS.items()
+            if not c.get("backend") or self._backend_cfg(c["backend"])
+        ]
+
+    def _active_backends(self):
+        out = {
+            name: {
+                "active": bool(self._backend_cfg(name)),
+                "base_url": b.get("base_url", ""),
+            }
+            for name, b in (CONFIG.get("backends") or {}).items()
+        }
+        for n in ("deepseek_web", "chatgpt_web"):
+            out[n] = {"active": bool(self._backend_cfg(n)), "type": "web"}
+        return out
+
+    def _call_backend(self, messages, backend_name, provider_model, tools):
+        b = self._backend_cfg(backend_name)
+        if not b or not HAS_HTTPX:
+            return None
+        url = b["base_url"].rstrip("/") + "/chat/completions"
+        payload = {"model": provider_model, "messages": messages, "stream": False}
+        if tools:
+            payload["tools"] = tools
+        headers = {}
+        if b.get("api_key"):
+            headers["Authorization"] = f"Bearer {b['api_key']}"
+        kwargs = {}
+        if CONFIG.get("proxy"):
+            kwargs["proxies"] = {
+                "http://": CONFIG["proxy"],
+                "https://": CONFIG["proxy"],
+            }
+        resp = httpx.post(
+            url,
+            headers=headers,
+            json=payload,
+            timeout=CONFIG.get("request_timeout_sec", 180),
+            **kwargs,
+        )
+        resp.raise_for_status()
+        data = resp.json()
+        choice = (data.get("choices") or [{}])[0]
+        msg = choice.get("message") or {}
+        text = msg.get("content") or ""
+        tool_calls = None
+        tcs = msg.get("tool_calls")
+        if tcs:
+            tool_calls = []
+            for tc in tcs:
+                fn = tc.get("function") or {}
+                tool_calls.append(
+                    {
+                        "id": tc.get("id", f"call_{len(tool_calls)}"),
+                        "type": "function",
+                        "function": {
+                            "name": fn.get("name", ""),
+                            "arguments": fn.get("arguments", "{}"),
+                        },
+                    }
+                )
+        return text, tool_calls
+
+    def _complete(self, model_name, cfg, prompt, messages, tools, think_mode):
+        backend = (CONFIG.get("model_backends") or {}).get(
+            model_name, cfg.get("backend")
+        )
+        if backend in ("deepseek_web", "chatgpt_web"):
+            if not self._backend_cfg(backend):
+                raise ValueError(
+                    f"model '{model_name}' requires {backend} login. "
+                    f"Run: python gemini_web2api.py --login {backend.split('_')[0]}"
+                )
+            provider = cfg.get("provider_model", model_name)
+            text, tcs = web_backends.call_web_backend(
+                backend,
+                messages,
+                provider,
+                timeout=CONFIG.get("request_timeout_sec", 180),
+            )
+            return text or "", tcs
+        if backend:
+            if not self._backend_cfg(backend):
+                raise ValueError(
+                    f"model '{model_name}' requires backend '{backend}' "
+                    "(api_key not configured in config.json -> backends)"
+                )
+            result = self._call_backend(
+                messages, backend, cfg.get("provider_model", model_name), tools
+            )
+            if result is None:
+                raise ValueError(
+                    f"backend '{backend}' unavailable (install httpx: pip install httpx)"
+                )
+            return result[0], result[1]
+        return self._call_gemini(prompt, cfg["mode"], think_mode, tools)
+
     def handle_chat(self, body: bytes):
         req = json.loads(body)
         model_name, model_id, think_mode, err = self._resolve_model(
@@ -916,15 +1346,17 @@ class GeminiHandler(BaseHTTPRequestHandler):
             return
 
         tools = req.get("tools")
-        prompt = messages_to_prompt(req.get("messages", []), tools)
+        messages = req.get("messages", [])
+        prompt = messages_to_prompt(messages, tools)
         if not prompt.strip():
             self.send_json({"error": {"message": "empty prompt"}}, 400)
             return
 
         stream = req.get("stream", False)
         cid = f"chatcmpl-{uuid.uuid4().hex[:12]}"
+        cfg = MODELS[model_name]
 
-        if stream and not tools:
+        if stream and not tools and not cfg.get("backend"):
             # True streaming: forward chunks as they arrive
             try:
                 self.send_response(200)
@@ -985,7 +1417,12 @@ class GeminiHandler(BaseHTTPRequestHandler):
 
         # Non-streaming (or tool calling which needs full response)
         try:
-            text, tool_calls = self._call_gemini(prompt, model_id, think_mode, tools)
+            text, tool_calls = self._complete(
+                model_name, cfg, prompt, messages, tools, think_mode
+            )
+        except ValueError as e:
+            self.send_json({"error": {"message": str(e)}}, 400)
+            return
         except Exception as e:
             self.send_json({"error": {"message": f"upstream error: {e}"}}, 502)
             return
@@ -1123,7 +1560,12 @@ class GeminiHandler(BaseHTTPRequestHandler):
             return
 
         try:
-            text, tool_calls = self._call_gemini(prompt, model_id, think_mode, tools)
+            text, tool_calls = self._complete(
+                model_name, MODELS[model_name], prompt, messages, tools, think_mode
+            )
+        except ValueError as e:
+            self.send_json({"error": {"message": str(e)}}, 400)
+            return
         except Exception as e:
             self.send_json({"error": {"message": f"upstream error: {e}"}}, 502)
             return
@@ -1414,6 +1856,13 @@ def main():
     parser.add_argument(
         "--version", action="version", version=f"gemini-api {__version__}"
     )
+    parser.add_argument(
+        "--login",
+        type=str,
+        default=None,
+        metavar="PROVIDER",
+        help="Capture a login session (deepseek, chatgpt) via browser",
+    )
     args = parser.parse_args()
 
     config_path = args.config or os.environ.get("GEMINI_WEB2API_CONFIG")
@@ -1426,6 +1875,18 @@ def main():
                 config_path = p
                 break
     load_config(config_path)
+
+    if args.login:
+        p = args.login.lower()
+        if p == "deepseek":
+            web_backends.login_deepseek()
+        elif p == "chatgpt":
+            web_backends.login_chatgpt()
+        else:
+            print(f"Unknown provider: {p} (use: deepseek, chatgpt)")
+            return
+        print(f"[login] Session saved -> auth/{p}.json. Restart the server to use it.")
+        return
 
     if args.port:
         CONFIG["port"] = args.port

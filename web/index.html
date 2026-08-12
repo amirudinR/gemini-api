@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gemini Web2API Monitor</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<h1>gemini-api<span class="dot" id="dot"></span></h1>
+<div class="sub" id="sub">connecting...</div>
+
+<section>
+  <div class="section-head">
+    <h2>Models</h2>
+    <div class="tools">
+      <select id="f-provider"><option value="all">All providers</option></select>
+      <select id="f-limit">
+        <option value="all">All models</option>
+        <option value="top10">Top 10 best</option>
+      </select>
+      <div class="seg" id="seg-view">
+        <button data-view="grid" class="active">Grid</button>
+        <button data-view="list">List</button>
+        <button data-view="flow">Flow</button>
+        <button data-view="detail">Detail</button>
+      </div>
+      <button id="btn-all">Test All</button>
+    </div>
+  </div>
+  <div id="detail" class="card" style="display:none;margin-bottom:14px"></div>
+  <div id="models-list" style="display:none"></div>
+  <div class="models-grid" id="models"></div>
+</section>
+
+<section class="row12">
+  <div class="card"><h2>Requests Timeline</h2><div class="chart" id="chart"></div></div>
+  <div class="stats2">
+    <div class="card stat"><span class="ic indigo">R</span><div class="label">Requests</div><div class="value" id="st-req">0</div><small>total hits</small></div>
+    <div class="card stat"><span class="ic red">E</span><div class="label">Errors</div><div class="value" id="st-err">0</div><small>since start</small></div>
+    <div class="card stat"><span class="ic green">M</span><div class="label">Models</div><div class="value" id="st-models">0</div><small>registered</small></div>
+    <div class="card stat"><span class="ic gold">U</span><div class="label">Uptime</div><div class="value" id="st-up">0s</div><small>server live</small></div>
+  </div>
+</section>
+
+<section class="row3">
+  <div class="card">
+    <h2>API Status</h2>
+    <div class="inline"><span class="ic">●</span><span>Base URL</span><b id="cfg-base">-</b></div>
+    <div class="inline"><span class="ic">◇</span><span>Auth</span><b id="cfg-auth">-</b></div>
+    <div class="inline"><span class="ic">✦</span><span>Default</span><b id="cfg-def">-</b></div>
+    <div class="inline"><span class="ic">W</span><span>DeepSeek Web</span><b id="ls-deepseek">-</b></div>
+    <div class="inline"><span class="ic">W</span><span>ChatGPT Web</span><b id="ls-chatgpt">-</b></div>
+  </div>
+  <div class="card">
+    <h2>API Keys</h2>
+    <button id="btn-key" style="width:100%;margin-top:12px">+ Generate API Key</button>
+    <div class="mres" id="key-out" style="margin-top:10px"></div>
+    <div class="list" id="key-list" style="margin-top:6px"></div>
+  </div>
+  <div class="card">
+    <h2>Recent Requests</h2>
+    <ul class="list" id="log"></ul>
+  </div>
+</section>
+
+<section class="row3" style="margin-top:16px">
+  <div class="card">
+    <h2>Config</h2>
+    <div class="cfgrow"><b>Host</b><span id="c-host">-</span></div>
+    <div class="cfgrow"><b>Port</b><span id="c-port">-</span></div>
+    <div class="cfgrow"><b>Log requests</b><span id="c-log">-</span></div>
+    <div class="cfgrow"><b>Cookie</b><span id="c-cookie">-</span></div>
+    <div class="cfgrow"><b>Proxy</b><span id="c-proxy">-</span></div>
+    <div class="cfgrow"><b>Temporary chats</b><span id="c-tmp">-</span></div>
+  </div>
+</section>
+
+<script src="/static/app.js"></script>
+</body>
+</html>
