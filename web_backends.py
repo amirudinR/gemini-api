@@ -10,10 +10,13 @@ Each provider stores its captured session in  auth/<provider>.json :
 Run:  python gemini_web2api.py --login <provider>
 """
 
+import asyncio
 import base64
 import json
 import os
 import struct
+import subprocess
+import threading
 import time
 import uuid
 
@@ -50,13 +53,6 @@ def save_auth(provider: str, data: dict) -> None:
     with open(auth_path(provider), "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2)
     _AUTH_CACHE[provider] = data
-
-
-def login_status() -> dict:
-    return {
-        "deepseek": bool(load_auth("deepseek").get("authorization")),
-        "chatgpt": bool(load_auth("chatgpt").get("access_token")),
-    }
 
 
 # ─── Browser login helpers (nodriver, optional) ──────────────────────────────
@@ -136,6 +132,274 @@ def login_chatgpt() -> dict:
     data = asyncio.run(_run())
     save_auth("chatgpt", data)
     return data
+
+
+# ─── Background login (dashboard-driven) ─────────────────────────────────────
+
+PROVIDER_DEFS = {
+    "deepseek": {"url": "https://chat.deepseek.com", "label": "DeepSeek"},
+    "chatgpt": {"url": "https://chatgpt.com", "label": "ChatGPT"},
+    "claude": {"url": "https://claude.ai", "label": "Claude"},
+    "grok": {"url": "https://grok.com", "label": "Grok"},
+    "kimi": {"url": "https://kimi.moonshot.cn", "label": "Kimi"},
+    "glm": {"url": "https://chatglm.cn", "label": "GLM"},
+    "qwen": {"url": "https://chat.qwen.ai", "label": "Qwen"},
+    "manus": {"url": "https://manus.im", "label": "Manus"},
+}
+
+_LOGIN_STATE = {}
+_LOGIN_CANCEL = set()
+
+
+class _LoginCancelled(Exception):
+    pass
+
+
+def cancel_login(provider: str) -> None:
+    _LOGIN_CANCEL.add(provider)
+
+
+def login_state() -> dict:
+    return dict(_LOGIN_STATE)
+
+
+def login_providers() -> list:
+    return [
+        {"name": n, "label": v["label"], "url": v["url"]}
+        for n, v in PROVIDER_DEFS.items()
+    ]
+
+
+def login_status() -> dict:
+    out = {}
+    for p in PROVIDER_DEFS:
+        a = load_auth(p)
+        if p == "deepseek":
+            out[p] = bool(a.get("authorization"))
+        elif p == "chatgpt":
+            out[p] = bool(a.get("access_token"))
+        elif p == "claude":
+            out[p] = bool(a.get("claude_api_key") or a.get("cookies"))
+        else:
+            out[p] = bool(a.get("cookies") or a.get("authorization"))
+    return out
+
+
+def start_login(provider: str) -> None:
+    if provider not in PROVIDER_DEFS:
+        raise ValueError(f"unknown provider: {provider}")
+    if _LOGIN_STATE.get(provider, {}).get("status") == "running":
+        return
+    _LOGIN_STATE[provider] = {"status": "running", "msg": "opening browser..."}
+    threading.Thread(target=_login_worker, args=(provider,), daemon=True).start()
+
+
+def _login_worker(provider: str) -> None:
+    try:
+        data = asyncio.run(_auto_login(provider))
+        if data:
+            save_auth(provider, data)
+            _LOGIN_STATE[provider] = {"status": "done", "msg": "session saved"}
+        else:
+            _LOGIN_STATE[provider] = {
+                "status": "error",
+                "msg": "could not capture session (log in and use the site, then wait)",
+            }
+    except _LoginCancelled:
+        _LOGIN_STATE[provider] = {"status": "cancelled", "msg": "cancelled"}
+    except Exception as e:
+        _LOGIN_STATE[provider] = {"status": "error", "msg": str(e)}
+    finally:
+        _LOGIN_CANCEL.discard(provider)
+
+
+def _default_chrome_profile():
+    local = os.environ.get("LOCALAPPDATA") or ""
+    p = os.path.join(local, "Google", "Chrome", "User Data")
+    return p if os.path.isdir(p) else None
+
+
+def _chrome_path():
+    cands = (
+        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+        r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+        os.path.expandvars(r"%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe"),
+    )
+    for p in cands:
+        if os.path.isfile(p):
+            return p
+    return None
+
+
+def _chrome_running():
+    try:
+        out = subprocess.run(
+            ["tasklist", "/FI", "IMAGENAME eq chrome.exe", "/FO", "CSV", "/NH"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        return "chrome.exe" in out.stdout
+    except Exception:
+        return True
+
+
+async def _auto_login(provider: str):
+    try:
+        import nodriver as uc
+    except ImportError:
+        raise RuntimeError("install nodriver:  pip install nodriver")
+
+    spec = PROVIDER_DEFS[provider]
+    port = int(os.environ.get("GEMINI_LOGIN_PORT", "9222"))
+    attached = False
+    browser = None
+    for attempt in range(2):
+        try:
+            browser = await uc.start(host="127.0.0.1", port=port)
+            attached = True
+            break
+        except Exception:
+            browser = None
+        if attempt == 0 and not _chrome_running():
+            path = _chrome_path()
+            profile = _default_chrome_profile()
+            if path and profile:
+                try:
+                    subprocess.Popen(
+                        [
+                            path,
+                            f"--remote-debugging-port={port}",
+                            f"--user-data-dir={profile}",
+                        ],
+                        creationflags=subprocess.CREATE_NEW_PROCESS_GROUP,
+                    )
+                except Exception:
+                    pass
+                await asyncio.sleep(4)
+        elif attempt == 0:
+            raise RuntimeError(
+                "Chrome sedang berjalan tanpa port debug. Tutup Chrome dulu, "
+                "lalu jalankan chrome_debug.bat, lalu coba login lagi."
+            )
+    if browser is None:
+        raise RuntimeError(
+            f"tidak bisa terhubung ke Chrome (port {port}). "
+            "Tutup Chrome lalu jalankan chrome_debug.bat, lalu coba lagi."
+        )
+    page = None
+    try:
+        page = await browser.get(spec["url"])
+        captured = {"auth": "", "ls": ""}
+
+        async def on_req(evt):
+            url = getattr(evt, "url", "")
+            headers = getattr(evt, "headers", {})
+            if not url or captured["auth"]:
+                return
+            a = headers.get("authorization") or headers.get("Authorization")
+            if a:
+                captured["auth"] = a
+
+        try:
+            await page.add_handler(uc.cdp.network.RequestWillBeSent, on_req)
+            await page.send(uc.cdp.network.enable())
+        except Exception:
+            pass
+
+        if provider == "claude":
+            try:
+                captured["ls"] = (
+                    await page.evaluate("localStorage.getItem('claude_api_key')||''")
+                    or ""
+                )
+            except Exception:
+                captured["ls"] = ""
+
+        deadline = time.time() + 300
+        done = False
+        fails = 0
+        while time.time() < deadline and not done:
+            if provider in _LOGIN_CANCEL:
+                raise _LoginCancelled()
+            try:
+                c = {x.name: x.value for x in await page.cookies.all()}
+                fails = 0
+            except Exception:
+                fails += 1
+                c = {}
+                if fails >= 2:
+                    raise _LoginCancelled()
+            if provider == "chatgpt" and c.get("__Secure-next-auth.session-token"):
+                done = True
+            elif provider == "claude" and (captured["ls"] or c.get("sessionKey")):
+                done = True
+            elif provider in ("deepseek", "grok", "kimi", "glm", "qwen", "manus"):
+                if captured["auth"]:
+                    done = True
+                elif c and _looks_logged_in(c):
+                    done = True
+            else:
+                done = True
+            if not done:
+                await asyncio.sleep(3)
+
+        c = {}
+        try:
+            c = {x.name: x.value for x in await page.cookies.all()}
+        except Exception:
+            if not (captured["auth"] or captured["ls"]):
+                raise _LoginCancelled()
+        data: dict = {"cookies": c}
+        if captured["auth"]:
+            data["authorization"] = captured["auth"]
+        if captured["ls"]:
+            data["claude_api_key"] = captured["ls"]
+        if provider == "chatgpt":
+            try:
+                data["access_token"] = (
+                    await page.evaluate(
+                        "fetch('/api/auth/session').then(r=>r.json()).then(d=>d.accessToken||'')"
+                    )
+                    or ""
+                )
+                data["oai_did"] = c.get("oai-did", "")
+            except Exception:
+                pass
+
+        ok = bool(
+            data.get("access_token")
+            or data.get("authorization")
+            or data.get("claude_api_key")
+            or c
+        )
+        return data if ok else None
+    finally:
+        try:
+            if attached and page is not None:
+                await page.close()
+        except Exception:
+            pass
+        try:
+            await browser.stop()
+        except Exception:
+            pass
+
+
+def _looks_logged_in(c: dict) -> bool:
+    markers = (
+        "session",
+        "token",
+        "auth",
+        "login",
+        "sid",
+        "tokenid",
+        "jwt",
+        "access",
+        "user",
+        "csrf",
+    )
+    return any(any(m in k.lower() for m in markers) for k in c)
 
 
 # ─── DeepSeek web backend ─────────────────────────────────────────────────────
@@ -373,9 +637,76 @@ def _parse_chatgpt_sse(raw: str) -> str:
     return "".join(out)
 
 
+# ─── Claude web backend ───────────────────────────────────────────────────────
+
+CLAUDE_BASE = "https://claude.ai"
+
+
+def claude_web_chat(messages, model: str, timeout: int = 300):
+    """Claude web chat via claude.ai/api/chat (login session)."""
+    if not _HTTPX:
+        raise RuntimeError("httpx required: pip install httpx")
+    auth = load_auth("claude")
+    key = auth.get("claude_api_key", "")
+    cookies = auth.get("cookies") or {}
+    if not key and not cookies:
+        raise RuntimeError(
+            "claude web session missing. Run login from the dashboard or: "
+            "python gemini_web2api.py --login claude"
+        )
+    headers = {
+        "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0 Safari/537.36",
+        "content-type": "application/json",
+        "accept": "text/event-stream",
+        "origin": CLAUDE_BASE,
+        "referer": f"{CLAUDE_BASE}/",
+    }
+    if key:
+        headers["authorization"] = f"Bearer {key}"
+    if cookies:
+        headers["cookie"] = "; ".join(f"{k}={v}" for k, v in cookies.items())
+
+    body = {
+        "model": model or "claude-sonnet-4-5",
+        "messages": [
+            {"role": m.get("role", "user"), "content": m.get("content", "")}
+            for m in messages
+            if isinstance(m.get("content"), str)
+        ],
+        "system": "",
+    }
+    r = _HTTPX.post(
+        f"{CLAUDE_BASE}/api/chat", json=body, headers=headers, timeout=timeout
+    )
+    if r.status_code in (401, 403, 429, 500):
+        raise RuntimeError(f"claude backend rejected: HTTP {r.status_code}")
+    r.raise_for_status()
+    return _parse_claude_sse(r.text), None
+
+
+def _parse_claude_sse(raw: str) -> str:
+    out = []
+    for line in raw.splitlines():
+        if not line.startswith("data: "):
+            continue
+        p = line[6:]
+        if p == "[DONE]":
+            break
+        try:
+            o = json.loads(p)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(o, dict) and o.get("type") == "content_block_delta":
+            d = o.get("delta")
+            if isinstance(d, dict):
+                out.append(d.get("text", ""))
+    return "".join(out)
+
+
 WEB_BACKENDS = {
     "deepseek_web": deepseek_web_chat,
     "chatgpt_web": chatgpt_web_chat,
+    "claude_web": claude_web_chat,
 }
 
 

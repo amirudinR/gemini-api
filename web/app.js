@@ -1,6 +1,14 @@
 const $=id=>document.getElementById(id);
+try{if(localStorage.getItem('sidebar')==='0')$('layout').classList.add('collapsed');}catch(e){}
+$('burger').addEventListener('click',()=>{
+  const l=$('layout');const c=l.classList.toggle('collapsed');
+  try{localStorage.setItem('sidebar',c?'0':'1');}catch(e){}
+  $('burger').textContent=c?'»':'«';
+});
 let models=[],modelInfo={},results={},view='grid',limit='all',provider='all',selected=null;
 const PLABEL={gpt:'GPT',gem:'Gemini',claude:'Claude',deepseek:'DeepSeek',kimi:'Kimi',glm:'GLM',qwen:'Qwen',llama:'Llama',mistral:'Mistral',grok:'Grok',other:'Other'};
+const PROVIDERS=['deepseek','chatgpt','claude','grok','kimi','glm','qwen','manus'];
+function pLabel(p){return p.charAt(0).toUpperCase()+p.slice(1);}
 function uptime(s){const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;return (h?h+'h ':'')+(m?m+'m ':'')+x+'s';}
 function esc(x){return String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function prov(m){
@@ -33,16 +41,16 @@ async function status(){
     $('cfg-base').textContent='http://'+d.config.host+':'+d.config.port+'/v1';
     $('cfg-auth').textContent=d.config.api_keys?'Bearer ('+d.config.api_keys+')':'none';
     $('cfg-def').textContent=d.default_model;
-    const ls=v=>v?'logged in':'not logged';
-    $('ls-deepseek').textContent=ls(d.logins&&d.logins.deepseek);
-    $('ls-chatgpt').textContent=ls(d.logins&&d.logins.chatgpt);
+    renderSide(d);
+    $('ver').textContent='v'+d.version;
     $('c-host').textContent=d.config.host;$('c-port').textContent=d.config.port;
     $('c-log').textContent=d.config.log_requests;$('c-cookie').textContent=d.config.cookie?'yes':'none';
     $('c-proxy').textContent=d.config.proxy||'none';$('c-tmp').textContent=d.config.temporary_chats;
     const ul=$('log');ul.innerHTML='';
-    d.recent.slice().reverse().forEach(e=>{
+    d.recent.slice(-30).reverse().forEach(e=>{
       const li=document.createElement('li');
-      li.innerHTML='<span style="color:var(--muted)">'+e.time+'</span><span class="mono">'+esc(e.req)+'</span><span class="st'+(e.status>=400?' bad':'')+'">'+e.status+'</span>';
+      li.style.gap='10px';
+      li.innerHTML='<span style="width:64px;flex:none;color:var(--muted)">'+e.time+'</span><span class="mono" style="flex:1;text-align:left">'+esc(e.req)+'</span><span class="st'+(e.status>=400?' bad':'')+'" style="width:44px;flex:none;text-align:right">'+e.status+'</span>';
       ul.appendChild(li);
     });
     renderChart(d.recent);
@@ -212,7 +220,40 @@ async function revokeKey(k){
     await loadKeys();
   }catch(e){out.className='mres fail';out.textContent='FAIL \u2014 '+e;}
 }
+function renderSide(d){
+  const box=$('side-logins');box.innerHTML='';
+  const st=d.login_state||{};
+  PROVIDERS.forEach(p=>{
+    const logged=!!(d.logins&&d.logins[p]);
+    const s=st[p];
+    let dot='out',label='Login',dis=false,cancel=false;
+    if(logged){dot='in';label='Connected';dis=true;}
+    else if(s&&s.status==='running'){dot='run';label='Cancel';cancel=true;}
+    else if(s&&s.status==='error'){dot='err';label='Retry';}
+    const row=document.createElement('div');row.className='prov';
+    row.innerHTML='<span class="pdot '+dot+'"></span><button data-login="'+p+'"'+(dis?' disabled':'')+' data-cancel="'+(cancel?'1':'')+'">'+pLabel(p)+' · '+label+'</button>';
+    box.appendChild(row);
+  });
+}
+async function login(provider){
+  try{
+    await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({provider})});
+  }catch(e){}
+  setTimeout(status,1200);
+}
+async function cancelLogin(provider){
+  try{
+    await fetch('/api/login/cancel',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({provider})});
+  }catch(e){}
+  setTimeout(status,800);
+}
 document.addEventListener('click',e=>{
+  const b=e.target.closest('button[data-login]');
+  if(b){
+    if(b.dataset.cancel){cancelLogin(b.dataset.login);}
+    else{b.disabled=true;b.textContent='Opening...';login(b.dataset.login);}
+    return;
+  }
   const t=e.target.closest('button[data-model]');
   const c=e.target.closest('button[data-copy-model]');
   const cb=e.target.closest('button[data-copy]');

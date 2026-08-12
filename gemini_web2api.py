@@ -308,25 +308,25 @@ MODELS = {
         "desc": "via OpenAI API",
     },
     "claude-sonnet-5": {
-        "backend": "anthropic",
+        "backend": "claude_web",
         "mode": 2,
         "think": 0,
         "desc": "via Anthropic API",
     },
     "claude-opus-5": {
-        "backend": "anthropic",
+        "backend": "claude_web",
         "mode": 3,
         "think": 4,
         "desc": "via Anthropic API",
     },
     "claude-3-5-sonnet": {
-        "backend": "anthropic",
+        "backend": "claude_web",
         "mode": 2,
         "think": 0,
         "desc": "via Anthropic API",
     },
     "claude-haiku-4-5": {
-        "backend": "anthropic",
+        "backend": "claude_web",
         "mode": 6,
         "think": 4,
         "desc": "via Anthropic API",
@@ -434,13 +434,13 @@ MODELS = {
         "desc": "via Kimi API",
     },
     "claude-3-7-sonnet": {
-        "backend": "anthropic",
+        "backend": "claude_web",
         "mode": 2,
         "think": 0,
         "desc": "via Anthropic API",
     },
     "claude-haiku-4": {
-        "backend": "anthropic",
+        "backend": "claude_web",
         "mode": 6,
         "think": 4,
         "desc": "via Anthropic API",
@@ -914,9 +914,12 @@ def _load_web_asset(name):
         return None
 
 
-_WEB = {n: _load_web_asset(n) for n in ("index.html", "style.css", "app.js")}
+_WEB = {
+    n: _load_web_asset(n) for n in ("index.html", "style.css", "app.js", "login.html")
+}
 DASHBOARD_CSS = _WEB["style.css"] or ""
 DASHBOARD_JS = _WEB["app.js"] or ""
+LOGIN_HTML = _WEB["login.html"] or "Login page missing"
 if _WEB["index.html"]:
     DASHBOARD_HTML = _WEB["index.html"]
 
@@ -965,6 +968,7 @@ class GeminiHandler(BaseHTTPRequestHandler):
             },
             "backends": self._active_backends(),
             "logins": web_backends.login_status(),
+            "login_state": web_backends.login_state(),
             "default_model": CONFIG.get("default_model"),
             "config": {
                 "host": CONFIG.get("host"),
@@ -1059,6 +1063,49 @@ class GeminiHandler(BaseHTTPRequestHandler):
         except Exception as e:
             log(f"failed to persist api_keys: {e}")
 
+    def handle_login(self, body: bytes):
+        try:
+            req = json.loads(body) if body else {}
+        except Exception:
+            req = {}
+        provider = req.get("provider", "")
+        known = (
+            "deepseek",
+            "chatgpt",
+            "claude",
+            "grok",
+            "kimi",
+            "glm",
+            "qwen",
+            "manus",
+        )
+        if provider not in known:
+            self.send_json({"ok": False, "error": f"unknown provider: {provider}"}, 400)
+            return
+        try:
+            web_backends.start_login(provider)
+            self.send_json(
+                {
+                    "ok": True,
+                    "provider": provider,
+                    "state": web_backends.login_state().get(provider),
+                }
+            )
+        except Exception as e:
+            self.send_json({"ok": False, "error": str(e)}, 500)
+
+    def handle_login_cancel(self, body: bytes):
+        try:
+            req = json.loads(body) if body else {}
+        except Exception:
+            req = {}
+        provider = req.get("provider", "")
+        if not provider:
+            self.send_json({"ok": False, "error": "provider required"}, 400)
+            return
+        web_backends.cancel_login(provider)
+        self.send_json({"ok": True, "provider": provider})
+
     def handle_keygen(self):
         key = "sk-gemini-" + secrets.token_hex(8)
         keys = CONFIG.get("api_keys") or []
@@ -1119,26 +1166,35 @@ class GeminiHandler(BaseHTTPRequestHandler):
                 self.send_json({"error": {"message": "invalid api key"}}, 401)
                 return
             if self.path == "/v1/models":
-                self.send_json(
+                model_list = [
                     {
-                        "object": "list",
-                        "data": [
+                        "id": n,
+                        "object": "model",
+                        "created": 1700000000,
+                        "owned_by": "google",
+                        "description": c["desc"],
+                    }
+                    for n, c in MODELS.items()
+                    if not c.get("backend") or self._backend_cfg(c["backend"])
+                ]
+                for bk, ids in self._backend_models().items():
+                    for mid in ids:
+                        model_list.append(
                             {
-                                "id": n,
+                                "id": mid,
                                 "object": "model",
                                 "created": 1700000000,
-                                "owned_by": "google",
-                                "description": c["desc"],
+                                "owned_by": bk,
+                                "description": f"via {bk} API",
                             }
-                            for n, c in MODELS.items()
-                            if not c.get("backend") or self._backend_cfg(c["backend"])
-                        ],
-                    }
-                )
+                        )
+                self.send_json({"object": "list", "data": model_list})
             elif self.path.startswith("/v1beta/models"):
                 self._handle_google_models_list()
             elif self.path == "/dashboard":
                 self.send_dashboard()
+            elif self.path == "/login":
+                self.send_static("text/html; charset=utf-8", LOGIN_HTML)
             elif self.path == "/static/style.css":
                 self.send_static("text/css", DASHBOARD_CSS)
             elif self.path == "/static/app.js":
@@ -1181,6 +1237,10 @@ class GeminiHandler(BaseHTTPRequestHandler):
                 self.handle_keygen()
             elif self.path == "/api/keyrevoke":
                 self.handle_keyrevoke(body)
+            elif self.path == "/api/login":
+                self.handle_login(body)
+            elif self.path == "/api/login/cancel":
+                self.handle_login_cancel(body)
             elif ":generateContent" in self.path:
                 self._handle_google_generate(body, stream=False)
             elif ":streamGenerateContent" in self.path:
@@ -1224,10 +1284,13 @@ class GeminiHandler(BaseHTTPRequestHandler):
             return bool(web_backends.load_auth("deepseek").get("authorization"))
         if name == "chatgpt_web":
             return bool(web_backends.load_auth("chatgpt").get("access_token"))
+        if name == "claude_web":
+            a = web_backends.load_auth("claude")
+            return bool(a.get("claude_api_key") or a.get("cookies"))
         return False
 
     def _backend_cfg(self, name):
-        if name in ("deepseek_web", "chatgpt_web"):
+        if name in ("deepseek_web", "chatgpt_web", "claude_web"):
             if self._web_active(name):
                 return {"type": "web", "base_url": ""}
             return None
@@ -1251,8 +1314,35 @@ class GeminiHandler(BaseHTTPRequestHandler):
             }
             for name, b in (CONFIG.get("backends") or {}).items()
         }
-        for n in ("deepseek_web", "chatgpt_web"):
+        for n in ("deepseek_web", "chatgpt_web", "claude_web"):
             out[n] = {"active": bool(self._backend_cfg(n)), "type": "web"}
+        return out
+
+    def _backend_models(self):
+        now = time.time()
+        if now - getattr(self, "_bm_ts", 0) < 300:
+            return getattr(self, "_bm", {})
+        out = {}
+        for name, b in (CONFIG.get("backends") or {}).items():
+            cfg = self._backend_cfg(name)
+            base = (b.get("base_url") or "").rstrip("/")
+            key = b.get("api_key") or ""
+            if not cfg or not base or not key or not HAS_HTTPX:
+                continue
+            try:
+                r = httpx.get(
+                    base + "/models",
+                    headers={"Authorization": f"Bearer {key}"},
+                    timeout=10,
+                )
+                if r.status_code == 200:
+                    out[name] = [m.get("id", "") for m in r.json().get("data", [])][
+                        :200
+                    ]
+            except Exception:
+                pass
+        self._bm = out
+        self._bm_ts = now
         return out
 
     def _call_backend(self, messages, backend_name, provider_model, tools):
@@ -1306,7 +1396,7 @@ class GeminiHandler(BaseHTTPRequestHandler):
         backend = (CONFIG.get("model_backends") or {}).get(
             model_name, cfg.get("backend")
         )
-        if backend in ("deepseek_web", "chatgpt_web"):
+        if backend in ("deepseek_web", "chatgpt_web", "claude_web"):
             if not self._backend_cfg(backend):
                 raise ValueError(
                     f"model '{model_name}' requires {backend} login. "
